@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 280" width="1160" height="280">
+  <rect width="1160" height="280" rx="14" fill="#0B1120" stroke="#1E293B" stroke-width="1.5"/>
+  <g transform="translate(30, 32)" font-family="Segoe UI, Inter, sans-serif">
+    <rect x="0" y="0" width="256" height="216" rx="12" fill="#111C30" stroke="#38BDF8" stroke-width="1.3"/>
+    <text x="20" y="34" font-family="Consolas, monospace" font-size="13" font-weight="bold" fill="#38BDF8">CLICK ANYWHERE</text>
+    <text x="20" y="68" font-size="16" font-weight="700" fill="#F8FAFC">Instant Start / Pause</text>
+    <text x="20" y="102" font-size="13" fill="#94A3B8">Click empty text to toggle.</text>
+    <text x="20" y="124" font-size="13" fill="#94A3B8">Click any word to jump</text>
+    <text x="20" y="144" font-size="13" fill="#94A3B8">there in 0 ms.</text>
+    <text x="20" y="190" font-family="Consolas, monospace" font-size="12" fill="#64748B">Space = Pause / Resume</text>
+
+    <rect x="282" y="0" width="256" height="216" rx="12" fill="#111C30" stroke="#34D399" stroke-width="1.3"/>
+    <text x="302" y="34" font-family="Consolas, monospace" font-size="13" font-weight="bold" fill="#34D399">HOLD LPM + ← / →</text>
+    <text x="302" y="68" font-size="16" font-weight="700" fill="#F8FAFC">Live Speed (0.5x–3.0x)</text>
+    <text x="302" y="102" font-size="13" fill="#94A3B8">Pull right = faster (+delta).</text>
+    <text x="302" y="124" font-size="13" fill="#94A3B8">Pull left = slower (-delta).</text>
+    <text x="302" y="144" font-size="13" fill="#94A3B8">Zero re-synthesis, preserves pitch.</text>
+    <text x="302" y="190" font-family="Consolas, monospace" font-size="12" fill="#64748B">Arrows ← / → + HUD pop</text>
+
+    <rect x="564" y="0" width="256" height="216" rx="12" fill="#111C30" stroke="#FB7185" stroke-width="1.3"/>
+    <text x="584" y="34" font-family="Consolas, monospace" font-size="13" font-weight="bold" fill="#FB7185">HOLD LPM + ↑ UP</text>
+    <text x="584" y="68" font-size="16" font-weight="700" fill="#F8FAFC">Threshold Pause</text>
+    <text x="584" y="102" font-size="13" fill="#94A3B8">Cross the upper ring and</text>
+    <text x="584" y="124" font-size="13" fill="#94A3B8">release to pause/resume.</text>
+    <text x="584" y="144" font-size="13" fill="#94A3B8">Axis-locked against drift.</text>
+    <text x="584" y="190" font-family="Consolas, monospace" font-size="12" fill="#64748B">Threshold tunable in ⚙</text>
+
+    <rect x="846" y="0" width="254" height="216" rx="12" fill="#111C30" stroke="#FDE047" stroke-width="1.3"/>
+    <text x="866" y="34" font-family="Consolas, monospace" font-size="13" font-weight="bold" fill="#FDE047">HOLD LPM + ↓ DOWN</text>
+    <text x="866" y="68" font-size="16" font-weight="700" fill="#F8FAFC">Live Preview Rewind</text>
+    <text x="866" y="102" font-size="13" fill="#94A3B8">Pull down to jump back</text>
+    <text x="866" y="124" font-size="13" fill="#94A3B8">12 / 24 / 36 words.</text>
+    <text x="866" y="144" font-size="13" fill="#94A3B8">Highlights target word live.</text>
+    <text x="866" y="190" font-family="Consolas, monospace" font-size="12" fill="#64748B">Arrow ↓ = Rewind</text>
+  </g>
+</svg>
