@@ -68,7 +68,7 @@ fn main() -> wry::Result<()> {
         .build(&event_loop)
         .expect("Failed to create desktop window");
 
-    let url = format!("http://127.0.0.1:{}/", port);
+    let url = format!("http://127.0.0.1:{}/?desktop=1", port);
     let _webview = WebViewBuilder::new()
         .with_url(&url)
         .build(&window)?;

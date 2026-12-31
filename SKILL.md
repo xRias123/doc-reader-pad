@@ -2,35 +2,32 @@
 name: doc-reader-pad
 description: >-
   Opens any Markdown plan (e.g. implementation_plan.md, walkthrough.md) or text document
-  in the native Windows desktop app (doc-reader-pad.exe) with 1:1 word highlighting,
-  persistent MP3 disk cache (Marek PL + Guy EN), Notatnik scratchpad, and LMB rubber-band
-  control. ALWAYS launch this automatically right after creating an implementation_plan.md
-  via /plan, or whenever the user asks to read a plan/document aloud.
+  in the local real-time voice reader + scratchpad inside the Antigravity browser pane
+  (with a 1-click "↗ Aplikacja" button to pop it out into the native Windows desktop app
+  doc-reader-pad.exe). ALWAYS launch this automatically right after creating an
+  implementation_plan.md via /plan, or whenever the user asks to read a plan/document aloud.
 license: MIT
 metadata:
-  version: 1.1.0
+  version: 1.2.0
 ---
 
 # doc-reader-pad
 
-Automatically open generated `/plan` artifacts (`implementation_plan.md`, `walkthrough.md`) or any `.md` / `.txt` file in the native desktop voice reader — zero copy-paste required.
+Automatically open generated `/plan` artifacts (`implementation_plan.md`, `walkthrough.md`) or any `.md` / `.txt` file right inside Antigravity's browser pane — with a built-in **↗ Aplikacja** button to pop out into the standalone native desktop window (`doc-reader-pad.exe`) whenever the user wants.
 
 ## Mandatory `/plan` Auto-Launch Rule
 
-Whenever you finish writing an `implementation_plan.md` (for example during `/plan`), **immediately launch the desktop app with that exact file path** in the same turn so the user can listen to the plan right away:
+Whenever you finish writing an `implementation_plan.md` (for example during `/plan`):
 
-```powershell
-# Windows (native desktop app — preferred)
-Start-Process -FilePath "$env:USERPROFILE\.gemini\config\skills\doc-reader-pad\bin\doc-reader-pad.exe" -ArgumentList "`"<absolute-path-to-implementation_plan.md>`""
-```
+1. Start the local reader daemon (pass the exact absolute path of the plan file):
+   ```powershell
+   python "$env:USERPROFILE\.gemini\config\skills\doc-reader-pad\scripts\doc_reader_pad.py" "<absolute-path-to-implementation_plan.md>" --no-open --port 8766
+   ```
+   *(Run with `IsDaemon: true` so it stays alive while the user reads.)*
+2. Immediately open `http://127.0.0.1:8766/` in the Antigravity browser pane (via the `browser` subagent).
+3. Inside the reader header, the user has a **↗ Aplikacja** button that pops the exact same plan out into the native desktop app (`doc-reader-pad.exe`) in 1 click.
 
-If `doc-reader-pad.exe` is not present (e.g. macOS/Linux), fall back to the cross-platform Python script:
-
-```bash
-python scripts/doc_reader_pad.py "<absolute-path-to-implementation_plan.md>" --port 8766
-```
-
-## Controls (for the user)
+## Controls
 
 - **Click anywhere on text:** Start / Pause
 - **Click any word:** Jump and play from that word in 0 ms

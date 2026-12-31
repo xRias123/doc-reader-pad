@@ -18,7 +18,9 @@ import asyncio
 import base64
 import hashlib
 import json
+import os
 import shutil
+import subprocess
 import threading
 import urllib.parse
 import webbrowser
@@ -284,6 +286,7 @@ HTML_APP = r"""<!DOCTYPE html>
     <span id="speedPill" class="pill">1.00x</span>
     <span id="etaPill" class="eta-pill">~0:00</span>
     <div class="spacer"></div>
+    <button id="popoutBtn" class="ctrl" title="Przenieś do natywnej aplikacji desktopowej (.exe)">↗ Aplikacja</button>
     <button id="settingsBtn" class="ctrl">⚙</button>
   </header>
 
@@ -375,7 +378,10 @@ HTML_APP = r"""<!DOCTYPE html>
   const progressText = document.getElementById("progressText");
   const settingsEl = document.getElementById("settings");
   const settingsBtn = document.getElementById("settingsBtn");
+  const popoutBtn = document.getElementById("popoutBtn");
   const hudToast = document.getElementById("hudToast");
+  const isDesktopApp = new URLSearchParams(window.location.search).get("desktop") === "1";
+  if (isDesktopApp && popoutBtn) popoutBtn.style.display = "none";
   const dropOverlay = document.getElementById("dropOverlay");
   const canvas = document.getElementById("joyCanvas");
   const ctx = canvas.getContext("2d");
@@ -388,6 +394,7 @@ HTML_APP = r"""<!DOCTYPE html>
   }
 
   let docs = [];
+  let currentDocIdx = 0;
   let neuralVoices = [];
   let selectedVoiceId = saved.selectedVoiceId || "edge:pl-PL-MarekNeural";
   let words = [];
@@ -450,6 +457,23 @@ HTML_APP = r"""<!DOCTYPE html>
   bindRange("rewWords", "vRewWords", "rewWords", "");
   bindRange("joyAlpha", "vAlpha", "alpha", "%", 0.01);
   settingsBtn.onclick = () => settingsEl.classList.toggle("hidden");
+  if (popoutBtn) {
+    popoutBtn.onclick = async () => {
+      stopSpeaking(true);
+      showHud("↗ Otwieram aplikację…", "#38bdf8");
+      try {
+        const res = await fetch("/api/popout", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ idx: currentDocIdx }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        statusText.textContent = "Otwarto w natywnej aplikacji doc-reader-pad.exe.";
+      } catch (e) {
+        statusText.textContent = `Nie udało się uruchomić .exe: ${e.message}`;
+      }
+    };
+  }
 
   function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
   window.addEventListener("resize", resizeCanvas);
@@ -977,6 +1001,7 @@ HTML_APP = r"""<!DOCTYPE html>
   async function loadDoc(index) {
     const d = docs[index];
     if (!d) return;
+    currentDocIdx = index;
     setMode("reader");
     stopSpeaking(false);
     const res = await fetch(`/api/doc?idx=${index}`, { cache: "no-store" });
@@ -1081,6 +1106,29 @@ def start_server(docs: list[dict[str, str]], host: str = "127.0.0.1", port: int 
                 body = json.loads(self.rfile.read(length).decode("utf-8"))
                 save_notes(body.get("content") or "")
                 self._send(200, b'{"saved":true}', "application/json; charset=utf-8")
+                return
+            if parsed.path == "/api/popout":
+                length = int(self.headers.get("Content-Length") or 0)
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                idx = int(body.get("idx", 0))
+                doc_path = docs[idx]["path"] if 0 <= idx < len(docs) else None
+                exe_candidates = [
+                    Path(__file__).resolve().parent.parent / "bin" / "doc-reader-pad.exe",
+                    Path(__file__).resolve().parent.parent / "doc-reader-pad.exe",
+                    Path.home() / ".gemini" / "config" / "skills" / "doc-reader-pad" / "bin" / "doc-reader-pad.exe",
+                ]
+                exe = next((p for p in exe_candidates if p.is_file()), None)
+                if not exe:
+                    self._send(404, b"doc-reader-pad.exe not found", "text/plain")
+                    return
+                cmd = [str(exe)]
+                if doc_path:
+                    cmd.append(doc_path)
+                flags = 0
+                if os.name == "nt":
+                    flags = 0x00000008 | 0x00000200  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+                subprocess.Popen(cmd, creationflags=flags, close_fds=True)
+                self._send(200, b'{"launched":true}', "application/json; charset=utf-8")
                 return
             if parsed.path == "/api/tts":
                 if not HAS_EDGE_TTS:
