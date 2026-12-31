@@ -56,10 +56,13 @@ python scripts/doc_reader_pad.py
 python scripts/doc_reader_pad.py path/to/plan.md
 ```
 
-### Build Native Windows `.exe` Launcher (Optional, Rust)
+### Build Native Windows Desktop App (`.exe`, Rust + WebView2)
 ```bash
-rustc -O -o doc-reader-pad.exe launcher/main.rs
+cd desktop
+cargo build --release
+# Output: desktop/target/release/doc-reader-pad.exe
 ```
+Or download the pre-built **`doc-reader-pad.exe`** from [GitHub Releases](https://github.com/xRias123/doc-reader-pad/releases).
 
 ---
 
