@@ -169,35 +169,56 @@ HTML_APP = r"""<!DOCTYPE html>
   .main-wrap { flex: 1; display: flex; overflow: hidden; position: relative; }
   #reader {
     flex: 1; overflow-y: auto; padding: 44px 24px 140px 24px; cursor: pointer;
-    scroll-behavior: smooth;
   }
   #reader::-webkit-scrollbar { width: 8px; }
   #reader::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.2); border-radius: 999px; }
   #reader-inner {
+    position: relative;
     max-width: 780px; margin: 0 auto; line-height: 1.95; font-size: 21px;
     background: rgba(15, 23, 42, 0.44); border: 1px solid var(--border); border-radius: 20px;
     padding: 40px 48px; box-shadow: 0 24px 60px rgba(0,0,0,0.38);
   }
+  /* GPU-accelerated gliding word pill (Speechify / Apple Lyrics style) */
+  #wordPill {
+    position: absolute; top: 0; left: 0; width: 0; height: 0; border-radius: 8px;
+    background: linear-gradient(135deg, rgba(253,224,71,0.95), rgba(250,204,21,0.88));
+    box-shadow: 0 0 22px rgba(253,224,71,0.42);
+    pointer-events: none; z-index: 1; opacity: 0;
+    will-change: transform, width, height, opacity;
+    transition: transform 95ms cubic-bezier(0.22, 1, 0.36, 1),
+                width 95ms cubic-bezier(0.22, 1, 0.36, 1),
+                height 95ms cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 160ms ease;
+  }
   #reader.dragging { cursor: grabbing; }
+  .blk {
+    position: relative; z-index: 2; border-left: 3px solid transparent;
+    padding: 4px 12px 4px 14px; margin-left: -17px; border-radius: 10px;
+    transition: opacity 240ms ease, background 240ms ease, border-color 240ms ease;
+  }
+  #reader.focus-playing .blk { opacity: 0.45; }
+  #reader.focus-playing .blk:hover { opacity: 0.85; }
+  #reader.focus-playing .blk.active-blk {
+    opacity: 1; background: rgba(56, 189, 248, 0.06); border-left-color: var(--accent);
+  }
   #reader-inner h1, #reader-inner h2, #reader-inner h3 { color: #f8fafc; margin: 28px 0 12px; line-height: 1.3; letter-spacing: -0.3px; }
   #reader-inner h1:first-child { margin-top: 0; }
   #reader-inner h1 { font-size: 1.45em; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
   #reader-inner h2 { font-size: 1.18em; color: var(--accent); }
   #reader-inner h3 { font-size: 1.02em; color: #a5b4fc; }
-  #reader-inner p, #reader-inner li { margin-bottom: 14px; }
+  #reader-inner p, #reader-inner li { margin-bottom: 12px; }
   #reader-inner ul { padding-left: 24px; }
 
   .w {
-    display: inline; padding: 2px 4px; border-radius: 6px; transition: background .07s, color .07s, box-shadow .07s;
+    position: relative; z-index: 2;
+    display: inline; padding: 2px 4px; border-radius: 6px;
+    transition: color 90ms ease;
     cursor: pointer;
   }
   .w:hover { background: rgba(56,189,248,.16); }
-  .w.active {
-    background: var(--hi); color: #090d16; font-weight: 700;
-    box-shadow: 0 0 18px rgba(253,224,71,.58);
-  }
+  .w.active { color: #090d16; font-weight: 700; }
   .w.preview-rew { background: rgba(253,224,71,.24); outline: 1px solid var(--hi); color: #fef08a; }
-  .w.done { color: #64748b; }
+  .w.done { color: #94a3b8; }
 
   /* Scratchpad / Notatnik panel */
   #notesView {
@@ -399,6 +420,11 @@ HTML_APP = r"""<!DOCTYPE html>
   let selectedVoiceId = saved.selectedVoiceId || "edge:pl-PL-MarekNeural";
   let words = [];
   let currentIdx = 0;
+  let prevHighlightedIdx = -1;
+  let activeBlockEl = null;
+  let wordPillEl = null;
+  let scrollTargetY = null;
+  let scrollRaf = null;
   let previewRewIdx = -1;
   let isPlaying = false;
   let rate = typeof saved.rate === "number" ? saved.rate : 1.0;
@@ -587,14 +613,17 @@ HTML_APP = r"""<!DOCTYPE html>
 
   function renderMarkdown(md) {
     stopSpeaking(false);
-    readerInner.innerHTML = "";
+    readerInner.innerHTML = '<div id="wordPill"></div>';
+    wordPillEl = document.getElementById("wordPill");
     words = [];
     currentIdx = 0;
+    prevHighlightedIdx = -1;
+    activeBlockEl = null;
 
     const lines = md.replace(/\r\n/g, "\n").split("\n");
     let inCode = false, ul = null;
 
-    function appendWordsTo(parent, text) {
+    function appendWordsTo(parent, text, blockEl) {
       const tokens = text.split(/\s+/).filter(Boolean);
       tokens.forEach((tok, i) => {
         const idx = words.length;
@@ -615,7 +644,7 @@ HTML_APP = r"""<!DOCTYPE html>
         };
         parent.appendChild(span);
         if (i < tokens.length - 1) parent.appendChild(document.createTextNode(" "));
-        words.push({ text: tok, el: span });
+        words.push({ text: tok, el: span, blk: blockEl });
       });
     }
 
@@ -625,12 +654,13 @@ HTML_APP = r"""<!DOCTYPE html>
       const line = raw.trim();
       if (!line || line === "---") { ul = null; continue; }
       const h = line.match(/^(#{1,3})\s+(.*)$/);
-      if (h) { ul = null; const el = document.createElement("h" + h[1].length); appendWordsTo(el, cleanMdInline(h[2])); readerInner.appendChild(el); continue; }
+      if (h) { ul = null; const el = document.createElement("h" + h[1].length); el.className = "blk"; appendWordsTo(el, cleanMdInline(h[2]), el); readerInner.appendChild(el); continue; }
       const li = line.match(/^[-*+]\s+(.*)$/) || line.match(/^\d+\.\s+(.*)$/);
-      if (li) { if (!ul) { ul = document.createElement("ul"); readerInner.appendChild(ul); } const item = document.createElement("li"); appendWordsTo(item, cleanMdInline(li[1])); ul.appendChild(item); continue; }
+      if (li) { if (!ul) { ul = document.createElement("ul"); readerInner.appendChild(ul); } const item = document.createElement("li"); item.className = "blk"; appendWordsTo(item, cleanMdInline(li[1]), item); ul.appendChild(item); continue; }
       ul = null;
       const p = document.createElement("p");
-      appendWordsTo(p, cleanMdInline(line.replace(/^>\s*/, "")));
+      p.className = "blk";
+      appendWordsTo(p, cleanMdInline(line.replace(/^>\s*/, "")), p);
       readerInner.appendChild(p);
     }
     updateProgress();
@@ -646,19 +676,76 @@ HTML_APP = r"""<!DOCTYPE html>
     if (idx >= 0 && idx < words.length) { previewRewIdx = idx; words[idx].el.classList.add("preview-rew"); }
   }
 
+  function positionWordPill(el) {
+    if (!wordPillEl || !el) return;
+    const ir = readerInner.getBoundingClientRect();
+    const wr = el.getBoundingClientRect();
+    const x = wr.left - ir.left - 2;
+    const y = wr.top - ir.top - 1;
+    wordPillEl.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+    wordPillEl.style.width = `${(wr.width + 4).toFixed(1)}px`;
+    wordPillEl.style.height = `${(wr.height + 2).toFixed(1)}px`;
+    wordPillEl.style.opacity = "1";
+  }
+
+  function nudgeSmoothScroll(el) {
+    const r = el.getBoundingClientRect();
+    const vh = window.innerHeight;
+    const idealY = vh * 0.42;
+    if (Math.abs(r.top - idealY) > vh * 0.16) {
+      scrollTargetY = Math.max(0, readerEl.scrollTop + (r.top - idealY));
+      if (!scrollRaf) {
+        const step = () => {
+          if (scrollTargetY === null) { scrollRaf = null; return; }
+          const diff = scrollTargetY - readerEl.scrollTop;
+          if (Math.abs(diff) < 1.5) {
+            readerEl.scrollTop = scrollTargetY;
+            scrollTargetY = null;
+            scrollRaf = null;
+            return;
+          }
+          readerEl.scrollTop += diff * 0.16;
+          scrollRaf = requestAnimationFrame(step);
+        };
+        scrollRaf = requestAnimationFrame(step);
+      }
+    }
+  }
+
+  window.addEventListener("resize", () => {
+    if (words[currentIdx]) positionWordPill(words[currentIdx].el);
+  });
+
   function highlightWord(idx) {
     if (idx < 0 || idx >= words.length) return;
+    const prev = prevHighlightedIdx;
     currentIdx = idx;
-    for (let i = 0; i < words.length; i++) {
-      const cls = words[i].el.classList;
-      if (i < idx) { cls.remove("active"); cls.add("done"); }
-      else if (i === idx) { cls.add("active"); cls.remove("done"); }
-      else { cls.remove("active", "done"); }
+
+    // O(1) incremental DOM update (or targeted range update on jump/rewind)
+    if (prev >= 0 && prev < words.length) {
+      words[prev].el.classList.remove("active");
+      if (idx === prev + 1) {
+        words[prev].el.classList.add("done");
+      } else if (idx < prev) {
+        for (let i = idx; i <= prev; i++) words[i].el.classList.remove("done");
+      } else {
+        for (let i = prev; i < idx; i++) words[i].el.classList.add("done");
+      }
     }
-    const rect = words[idx].el.getBoundingClientRect();
-    if (rect.top < 110 || rect.bottom > window.innerHeight - 120) {
-      words[idx].el.scrollIntoView({ behavior: "smooth", block: "center" });
+
+    const w = words[idx];
+    w.el.classList.remove("done");
+    w.el.classList.add("active");
+    prevHighlightedIdx = idx;
+
+    if (w.blk !== activeBlockEl) {
+      if (activeBlockEl) activeBlockEl.classList.remove("active-blk");
+      activeBlockEl = w.blk;
+      if (activeBlockEl) activeBlockEl.classList.add("active-blk");
     }
+
+    positionWordPill(w.el);
+    nudgeSmoothScroll(w.el);
     updateProgress();
   }
 
@@ -675,6 +762,7 @@ HTML_APP = r"""<!DOCTYPE html>
   function stopSpeaking(keepAudio = false) {
     speakGen++;
     isPlaying = false;
+    readerEl.classList.remove("focus-playing");
     cancelAnimationFrame(rafSync);
     if (activeAudio) {
       activeAudio.pause();
@@ -740,7 +828,7 @@ HTML_APP = r"""<!DOCTYPE html>
       if (activeBoundaries.length >= 2) {
         let bIdx = 0;
         for (let i = 0; i < activeBoundaries.length; i++) {
-          if (activeBoundaries[i].start_s <= t + 0.05) bIdx = i;
+          if (activeBoundaries[i].start_s <= t + 0.065) bIdx = i;
           else break;
         }
         mapped = activeBoundaryWordMap[bIdx] ?? 0;
@@ -765,6 +853,7 @@ HTML_APP = r"""<!DOCTYPE html>
       await audio.play();
       if (myGen !== speakGen) return;
       isPlaying = true;
+      readerEl.classList.add("focus-playing");
       playBtn.textContent = "⏸ Pauza";
       statusText.textContent = `Czytam (${rate.toFixed(2)}x) — cache dyskowy.`;
       highlightWord(startIdx);
