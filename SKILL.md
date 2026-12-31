@@ -2,40 +2,35 @@
 name: doc-reader-pad
 description: >-
   Opens any Markdown plan (e.g. implementation_plan.md, walkthrough.md) or text document
-  in a local real-time voice reader + scratchpad with 1:1 word highlighting, persistent MP3
-  disk cache (Marek PL + Guy EN), and LMB rubber-band joystick control (right=faster,
-  left=slower, up=pause/resume, down=rewind). Use automatically when the user asks to
-  read a plan/document aloud or right after generating a /plan artifact.
+  in the native Windows desktop app (doc-reader-pad.exe) with 1:1 word highlighting,
+  persistent MP3 disk cache (Marek PL + Guy EN), Notatnik scratchpad, and LMB rubber-band
+  control. ALWAYS launch this automatically right after creating an implementation_plan.md
+  via /plan, or whenever the user asks to read a plan/document aloud.
 license: MIT
 metadata:
-  version: 1.0.0
+  version: 1.1.0
 ---
 
 # doc-reader-pad
 
-Launch the local voice reader & scratchpad for any `.md` / `.txt` file or the user's newest `/plan` artifact — zero copy-paste required.
+Automatically open generated `/plan` artifacts (`implementation_plan.md`, `walkthrough.md`) or any `.md` / `.txt` file in the native desktop voice reader — zero copy-paste required.
 
-## When to Use
+## Mandatory `/plan` Auto-Launch Rule
 
-- The user asks to listen to a plan, walkthrough, or Markdown file ("read this plan", "przeczytaj mi ten plan", "odpal czytnik").
-- Right after generating an `implementation_plan.md` via `/plan` when the user wants audio review.
+Whenever you finish writing an `implementation_plan.md` (for example during `/plan`), **immediately launch the desktop app with that exact file path** in the same turn so the user can listen to the plan right away:
 
-## How to Launch
-
-Run `scripts/doc_reader_pad.py` relative to this skill directory (optional `edge-tts` enables persistent disk-cached Marek PL & Guy EN neural voices):
-
-```bash
-# Auto-load newest Antigravity plan + built-in scratchpad
-python scripts/doc_reader_pad.py
-
-# Open a specific Markdown or text file
-python scripts/doc_reader_pad.py /path/to/implementation_plan.md --port 8766
-
-# Clear cached MP3/JSON files
-python scripts/doc_reader_pad.py --clear-cache
+```powershell
+# Windows (native desktop app — preferred)
+Start-Process -FilePath "$env:USERPROFILE\.gemini\config\skills\doc-reader-pad\bin\doc-reader-pad.exe" -ArgumentList "`"<absolute-path-to-implementation_plan.md>`""
 ```
 
-## Controls
+If `doc-reader-pad.exe` is not present (e.g. macOS/Linux), fall back to the cross-platform Python script:
+
+```bash
+python scripts/doc_reader_pad.py "<absolute-path-to-implementation_plan.md>" --port 8766
+```
+
+## Controls (for the user)
 
 - **Click anywhere on text:** Start / Pause
 - **Click any word:** Jump and play from that word in 0 ms
