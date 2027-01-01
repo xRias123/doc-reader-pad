@@ -99,6 +99,9 @@ HTML_APP = r"""<!DOCTYPE html>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>doc-reader-pad — Voice Reader &amp; Scratchpad</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible+Next:wght@400;600;700;800&family=Lexend:wght@400;600;700;800&display=swap" rel="stylesheet" />
 <style>
   :root {
     --bg: #070a12; --panel: rgba(13, 19, 34, 0.84); --card: rgba(30, 41, 59, 0.62);
@@ -178,19 +181,68 @@ HTML_APP = r"""<!DOCTYPE html>
     background: rgba(15, 23, 42, 0.44); border: 1px solid var(--border); border-radius: 20px;
     padding: 40px 48px; box-shadow: 0 24px 60px rgba(0,0,0,0.38);
   }
-  /* GPU-accelerated gliding word pill (Speechify / Apple Lyrics style) */
+  /* GPU-accelerated word glider (Instant 0ms by default; smooth when .anim-on) */
   #wordPill {
     position: absolute; top: 0; left: 0; width: 0; height: 0; border-radius: 8px;
-    background: linear-gradient(135deg, rgba(253,224,71,0.95), rgba(250,204,21,0.88));
-    box-shadow: 0 0 22px rgba(253,224,71,0.42);
+    background: var(--pill-solid, #E5A93C);
     pointer-events: none; z-index: 1; opacity: 0;
     will-change: transform, width, height, opacity;
-    transition: transform 95ms cubic-bezier(0.22, 1, 0.36, 1),
-                width 95ms cubic-bezier(0.22, 1, 0.36, 1),
-                height 95ms cubic-bezier(0.22, 1, 0.36, 1),
-                opacity 160ms ease;
+    transition: none;
   }
-  #reader.dragging { cursor: grabbing; }
+  body.anim-on #wordPill {
+    transition: transform 90ms cubic-bezier(0.22, 1, 0.36, 1),
+                width 90ms cubic-bezier(0.22, 1, 0.36, 1),
+                height 90ms cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 140ms ease;
+  }
+  /* Aperture / Moving-Page Mode ("Okienko") */
+  #reader.aperture-mode {
+    overflow: hidden !important;
+    padding: 0 !important;
+    position: relative;
+  }
+  #reader.aperture-mode #reader-inner {
+    transition: none;
+    will-change: transform;
+    margin: 0;
+  }
+  body.anim-on #reader.aperture-mode #reader-inner {
+    transition: transform 135ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #apertureOverlay {
+    position: absolute; inset: 0; pointer-events: none; z-index: 15;
+    display: none; align-items: center; justify-content: center;
+  }
+  #apertureOverlay.open { display: flex; }
+  .ap-stack { position: relative; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
+  .ap-layer { position: absolute; pointer-events: none; color: var(--accent); display: none; }
+  .ap-layer.on { display: block; }
+  .ap-guides { width: 220px; height: 58px; }
+  .ap-guides::before, .ap-guides::after {
+    content: ""; position: absolute; left: 50%; transform: translateX(-50%);
+    width: 26px; height: 2.5px; border-radius: 99px; background: currentColor; opacity: 0.78;
+  }
+  .ap-guides::before { top: -6px; }
+  .ap-guides::after { bottom: -6px; }
+  .ap-dot { width: 220px; height: 58px; }
+  .ap-dot::before {
+    content: ""; position: absolute; left: 50%; top: -9px; transform: translateX(-50%);
+    width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: 0.9;
+  }
+  .ap-horizon {
+    width: 100%; height: 60px;
+    border-top: 1px solid currentColor; border-bottom: 1px solid currentColor;
+    opacity: 0.28;
+  }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip {
+    background: rgba(15,23,42,0.7); color: var(--muted); border: 1px solid var(--border);
+    border-radius: 7px; padding: 4px 8px; font-size: 11px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; transition: all .12s;
+  }
+  .chip:hover { color: var(--text); border-color: var(--accent); }
+  .chip.on { background: rgba(56,189,248,0.18); color: var(--accent); border-color: var(--accent); }
+  .swatch { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
   .blk {
     position: relative; z-index: 2; border-left: 3px solid transparent;
     padding: 4px 12px 4px 14px; margin-left: -17px; border-radius: 10px;
@@ -212,9 +264,10 @@ HTML_APP = r"""<!DOCTYPE html>
   .w {
     position: relative; z-index: 2;
     display: inline; padding: 2px 4px; border-radius: 6px;
-    transition: color 90ms ease;
+    transition: color 90ms ease, opacity 120ms ease;
     cursor: pointer;
   }
+  .w:not(.active) { opacity: var(--dim-word, 1); }
   .w:hover { background: rgba(56,189,248,.16); }
   .w.active { color: #090d16; font-weight: 700; }
   .w.preview-rew { background: rgba(253,224,71,.24); outline: 1px solid var(--hi); color: #fef08a; }
@@ -293,14 +346,16 @@ HTML_APP = r"""<!DOCTYPE html>
   <header>
     <span class="brand">doc-reader-pad</span>
 
-    <div class="seg" title="Przełącz tryb Czytnik / Notatnik">
+    <div class="seg" title="Przełącz tryb Czytnik / Okienko / Notatnik">
       <button id="modeReader" class="active">Czytnik</button>
+      <button id="modeAperture" title="Tryb Okienko: wzrok w jednym punkcie, kartka przesuwa się pod spodem">Okienko</button>
       <button id="modeNotes">Notatnik</button>
     </div>
 
     <select id="docSelect" title="Wybierz dokument / plan"></select>
 
     <div class="seg" id="voiceSeg" title="Lektor Neural (Marek PL / Guy EN)"></div>
+    <button id="muteBtn" class="ctrl" title="Włącz / wyłącz głos lektora (M)">🔊 Głos</button>
 
     <button id="playBtn" class="primary">▶ Czytaj</button>
     <button id="rewBtn" class="ctrl" title="Cofnij słowa">↺ -12</button>
@@ -313,6 +368,13 @@ HTML_APP = r"""<!DOCTYPE html>
 
   <div class="main-wrap">
     <div id="reader"><div id="reader-inner">Ładowanie dokumentu…</div></div>
+    <div id="apertureOverlay">
+      <div class="ap-stack">
+        <div id="apHorizon" class="ap-layer ap-horizon"></div>
+        <div id="apGuides" class="ap-layer ap-guides"></div>
+        <div id="apDot" class="ap-layer ap-dot"></div>
+      </div>
+    </div>
 
     <div id="notesView">
       <div class="notes-card">
@@ -325,21 +387,48 @@ HTML_APP = r"""<!DOCTYPE html>
     </div>
 
     <aside id="settings" class="hidden">
-      <div class="set-title">Sterowanie i wygląd</div>
-      <div class="hint-box">
-        • <strong>Klik na tekst:</strong> Start / Pauza<br/>
-        • <strong>Klik na słowo:</strong> skok w 0 ms<br/>
-        • <strong>Przytrzymaj LPM (gumka):</strong><br/>
-        &nbsp;&nbsp;→ <strong>Prawo:</strong> szybciej (+delta)<br/>
-        &nbsp;&nbsp;← <strong>Lewo:</strong> wolniej (-delta)<br/>
-        &nbsp;&nbsp;↑ <strong>Góra:</strong> Pauza / Wznów<br/>
-        &nbsp;&nbsp;↓ <strong>Dół:</strong> Cofnij z podglądem<br/>
-        • <strong>Upuść plik .md/.txt</strong> na okno, aby wczytać.
+      <div class="set-title">Wygląd i tryb czytania</div>
+      <div class="set-group">
+        <label>Animacja ruchu <span id="vAnimState">OFF (0 ms)</span></label>
+        <div class="chip-row">
+          <button id="animOffBtn" class="chip on">Instant (0 ms)</button>
+          <button id="animOnBtn" class="chip">Płynna (ON)</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label>Motyw (Monkeytype)</label>
+        <div id="themeChips" class="chip-row"></div>
+      </div>
+      <div class="set-group">
+        <label>Czcionka</label>
+        <div id="fontChips" class="chip-row"></div>
+      </div>
+      <div class="set-group">
+        <label>Zaznaczone słowo (można łączyć)</label>
+        <div id="wordStyleChips" class="chip-row"></div>
+        <div class="chip-row" style="margin-top:4px;">
+          <button id="toggleGlow" class="chip">+ Focus Glow</button>
+          <button id="toggleOrp" class="chip">+ ORP Pivot</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label>Okienko — warstwy (stackowalne)</label>
+        <div class="chip-row">
+          <button id="apNoneBtn" class="chip">Brak</button>
+          <button id="apGuidesBtn" class="chip on">Minimal Guides</button>
+          <button id="apDotBtn" class="chip">Dot</button>
+          <button id="apHorizonBtn" class="chip">Horizon Band</button>
+        </div>
+      </div>
+      <div class="set-group">
+        <label>Siła winiety (Okienko) <span id="vVig">65%</span></label>
+        <input id="vigRange" type="range" min="0" max="95" value="65" />
       </div>
       <div class="set-group">
         <label>Rozmiar tekstu <span id="vFontSize">21 px</span></label>
         <input id="fontSize" type="range" min="15" max="32" value="21" />
       </div>
+      <div class="set-title" style="margin-top:4px;">Gumka (LPM)</div>
       <div class="set-group">
         <label>Próg pauzy (↑ góra) <span id="vPauseTh">70 px</span></label>
         <input id="pauseTh" type="range" min="35" max="150" value="70" />
@@ -386,12 +475,16 @@ HTML_APP = r"""<!DOCTYPE html>
   const notesArea = document.getElementById("notesArea");
   const notesStatus = document.getElementById("notesStatus");
   const modeReaderBtn = document.getElementById("modeReader");
+  const modeApertureBtn = document.getElementById("modeAperture");
   const modeNotesBtn = document.getElementById("modeNotes");
+  const apertureOverlay = document.getElementById("apertureOverlay");
+  let currentMode = "reader"; // "reader" | "aperture" | "notes"
   const readNotesBtn = document.getElementById("readNotesBtn");
   const topProgressFill = document.getElementById("topProgressFill");
   const etaPill = document.getElementById("etaPill");
   const docSelect = document.getElementById("docSelect");
   const voiceSeg = document.getElementById("voiceSeg");
+  const muteBtn = document.getElementById("muteBtn");
   const playBtn = document.getElementById("playBtn");
   const rewBtn = document.getElementById("rewBtn");
   const speedPill = document.getElementById("speedPill");
@@ -411,13 +504,15 @@ HTML_APP = r"""<!DOCTYPE html>
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch {}
   function persist() {
-    try { localStorage.setItem(LS_KEY, JSON.stringify({ rate, selectedVoiceId, cfg })); } catch {}
+    try { localStorage.setItem(LS_KEY, JSON.stringify({ rate, selectedVoiceId, voiceEnabled, cfg })); } catch {}
   }
 
   let docs = [];
   let currentDocIdx = 0;
   let neuralVoices = [];
   let selectedVoiceId = saved.selectedVoiceId || "edge:pl-PL-MarekNeural";
+  let voiceEnabled = saved.voiceEnabled !== false;
+  let silentTimer = null;
   let words = [];
   let currentIdx = 0;
   let prevHighlightedIdx = -1;
@@ -439,7 +534,124 @@ HTML_APP = r"""<!DOCTYPE html>
   let hudTimer = null;
   let notesSaveTimer = null;
 
-  const cfg = Object.assign({ fontSize: 21, pauseTh: 70, rewTh: 70, speedSens: 130, rewWords: 12, alpha: 0.75 }, saved.cfg || {});
+  const cfg = Object.assign({
+    fontSize: 21, pauseTh: 70, rewTh: 70, speedSens: 130, rewWords: 12, alpha: 0.75,
+    animOn: false, theme: "obsidian", font: "atkinson", wordStyle: "softpill",
+    focusGlow: false, orpPivot: false,
+    apGuides: true, apDot: false, apHorizon: false, vigPct: 65
+  }, saved.cfg || {});
+
+  const THEMES = {
+    obsidian: { name: "Obsidian", bg: "#0F1115", panel: "rgba(18,21,28,0.9)", paper: "#15181E", text: "#E6E8EC", muted: "#6B7280", accent: "#E5A93C", orp: "#F87171", pillBg: "rgba(229,169,60,0.22)", pillSolid: "#E5A93C", pillText: "#111215", vigRgb: "15,17,21", border: "rgba(255,255,255,0.08)" },
+    paper:    { name: "Paper",    bg: "#EFEAE0", panel: "rgba(244,239,230,0.94)", paper: "#FAF7F2", text: "#1F1D1A", muted: "#8C857B", accent: "#C26D2D", orp: "#DC2626", pillBg: "rgba(194,109,45,0.16)", pillSolid: "#F3D3B5", pillText: "#1F1D1A", vigRgb: "239,234,224", border: "rgba(31,29,26,0.11)" },
+    sepia:    { name: "Sepia",    bg: "#E8DEC8", panel: "rgba(236,227,208,0.94)", paper: "#F4ECD8", text: "#3B2F2F", muted: "#8D7B68", accent: "#9A5B25", orp: "#B91C1C", pillBg: "rgba(154,91,37,0.16)", pillSolid: "#E6CEAA", pillText: "#2C2222", vigRgb: "232,222,200", border: "rgba(59,47,47,0.12)" },
+    amoled:   { name: "AMOLED",   bg: "#000000", panel: "rgba(8,8,10,0.92)", paper: "#070709", text: "#F4F4F5", muted: "#52525B", accent: "#FACC15", orp: "#EF4444", pillBg: "rgba(250,204,21,0.20)", pillSolid: "#FACC15", pillText: "#000000", vigRgb: "0,0,0", border: "rgba(255,255,255,0.09)" },
+    sage:     { name: "Sage",     bg: "#0E1311", panel: "rgba(16,22,19,0.92)", paper: "#141B18", text: "#E3EAE6", muted: "#6D7E75", accent: "#6EE7B7", orp: "#FB7185", pillBg: "rgba(110,231,183,0.18)", pillSolid: "#34D399", pillText: "#09120E", vigRgb: "14,19,17", border: "rgba(110,231,183,0.12)" },
+    nord:     { name: "Nord",     bg: "#191E28", panel: "rgba(28,34,46,0.92)", paper: "#222936", text: "#ECEFF4", muted: "#7B88A1", accent: "#88C0D0", orp: "#BF616A", pillBg: "rgba(136,192,208,0.2)", pillSolid: "#88C0D0", pillText: "#191E28", vigRgb: "25,30,40", border: "rgba(136,192,208,0.14)" },
+    daylight: { name: "Daylight", bg: "#F3F4F6", panel: "rgba(255,255,255,0.94)", paper: "#FFFFFF", text: "#18181B", muted: "#9CA3AF", accent: "#2563EB", orp: "#DC2626", pillBg: "rgba(37,99,235,0.12)", pillSolid: "#DBEAFE", pillText: "#1E3A8A", vigRgb: "243,244,246", border: "rgba(24,24,27,0.10)" },
+    midnight: { name: "Midnight", bg: "#070B14", panel: "rgba(13,19,34,0.9)", paper: "#0D1424", text: "#F1F5F9", muted: "#64748B", accent: "#38BDF8", orp: "#FB7185", pillBg: "rgba(56,189,248,0.20)", pillSolid: "#38BDF8", pillText: "#070B14", vigRgb: "7,11,20", border: "rgba(56,189,248,0.14)" }
+  };
+
+  const FONTS = {
+    atkinson: { name: "Atkinson", css: '"Atkinson Hyperlegible Next", "Atkinson Hyperlegible", "Segoe UI", sans-serif' },
+    lexend:   { name: "Lexend",   css: '"Lexend", "Segoe UI", sans-serif' },
+    sans:     { name: "Sans",     css: '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
+    serif:    { name: "Serif",    css: 'Georgia, "Iowan Old Style", serif' },
+    mono:     { name: "Mono",     css: 'ui-monospace, Consolas, monospace' }
+  };
+
+  const WORD_STYLES = {
+    softpill:  "Soft Pill",
+    tint:      "Soft Tint",
+    underline: "Underline",
+    bold:      "Bold",
+    none:      "Brak"
+  };
+
+  function applyAppearance() {
+    const t = THEMES[cfg.theme] || THEMES.obsidian;
+    const root = document.documentElement.style;
+    root.setProperty("--bg", t.bg);
+    root.setProperty("--panel", t.panel);
+    root.setProperty("--text", t.text);
+    root.setProperty("--muted", t.muted);
+    root.setProperty("--accent", t.accent);
+    root.setProperty("--border", t.border);
+    root.setProperty("--pill-solid", t.pillSolid);
+    document.body.style.background = t.bg;
+    readerInner.style.background = t.paper;
+    readerInner.style.color = t.text;
+    readerInner.style.borderColor = t.border;
+    readerInner.style.fontFamily = (FONTS[cfg.font] || FONTS.atkinson).css;
+
+    document.body.classList.toggle("anim-on", !!cfg.animOn);
+    document.getElementById("vAnimState").textContent = cfg.animOn ? "ON (Płynna)" : "OFF (0 ms)";
+    document.getElementById("animOffBtn").classList.toggle("on", !cfg.animOn);
+    document.getElementById("animOnBtn").classList.toggle("on", !!cfg.animOn);
+
+    document.getElementById("toggleGlow").classList.toggle("on", !!cfg.focusGlow);
+    document.getElementById("toggleOrp").classList.toggle("on", !!cfg.orpPivot);
+
+    document.getElementById("apGuides").classList.toggle("on", !!cfg.apGuides);
+    document.getElementById("apDot").classList.toggle("on", !!cfg.apDot);
+    document.getElementById("apHorizon").classList.toggle("on", !!cfg.apHorizon);
+    const anyAp = cfg.apGuides || cfg.apDot || cfg.apHorizon;
+    document.getElementById("apNoneBtn").classList.toggle("on", !anyAp);
+    document.getElementById("apGuidesBtn").classList.toggle("on", !!cfg.apGuides);
+    document.getElementById("apDotBtn").classList.toggle("on", !!cfg.apDot);
+    document.getElementById("apHorizonBtn").classList.toggle("on", !!cfg.apHorizon);
+
+    const va = (cfg.vigPct / 100).toFixed(2);
+    apertureOverlay.style.background = cfg.vigPct > 0
+      ? `radial-gradient(ellipse 300px 115px at 50% 50%, transparent 0%, transparent 45%, rgba(${t.vigRgb},${va}) 100%)`
+      : "none";
+
+    if (words[currentIdx]) highlightWord(currentIdx);
+  }
+
+  function renderDesignChips() {
+    const tc = document.getElementById("themeChips");
+    tc.innerHTML = "";
+    Object.entries(THEMES).forEach(([k, v]) => {
+      const b = document.createElement("button");
+      b.className = "chip" + (cfg.theme === k ? " on" : "");
+      b.innerHTML = `<span class="swatch" style="background:${v.paper};border:1px solid ${v.accent}"></span>${v.name}`;
+      b.onclick = () => { cfg.theme = k; persist(); renderDesignChips(); applyAppearance(); };
+      tc.appendChild(b);
+    });
+
+    const fc = document.getElementById("fontChips");
+    fc.innerHTML = "";
+    Object.entries(FONTS).forEach(([k, v]) => {
+      const b = document.createElement("button");
+      b.className = "chip" + (cfg.font === k ? " on" : "");
+      b.textContent = v.name;
+      b.onclick = () => { cfg.font = k; persist(); renderDesignChips(); applyAppearance(); };
+      fc.appendChild(b);
+    });
+
+    const wc = document.getElementById("wordStyleChips");
+    wc.innerHTML = "";
+    Object.entries(WORD_STYLES).forEach(([k, label]) => {
+      const b = document.createElement("button");
+      b.className = "chip" + (cfg.wordStyle === k ? " on" : "");
+      b.textContent = label;
+      b.onclick = () => { cfg.wordStyle = k; persist(); renderDesignChips(); applyAppearance(); };
+      wc.appendChild(b);
+    });
+  }
+
+  document.getElementById("animOffBtn").onclick = () => { cfg.animOn = false; persist(); applyAppearance(); };
+  document.getElementById("animOnBtn").onclick = () => { cfg.animOn = true; persist(); applyAppearance(); };
+  document.getElementById("toggleGlow").onclick = () => { cfg.focusGlow = !cfg.focusGlow; persist(); applyAppearance(); };
+  document.getElementById("toggleOrp").onclick = () => { cfg.orpPivot = !cfg.orpPivot; persist(); applyAppearance(); };
+  document.getElementById("apNoneBtn").onclick = () => { cfg.apGuides = false; cfg.apDot = false; cfg.apHorizon = false; persist(); applyAppearance(); };
+  document.getElementById("apGuidesBtn").onclick = () => { cfg.apGuides = !cfg.apGuides; persist(); applyAppearance(); };
+  document.getElementById("apDotBtn").onclick = () => { cfg.apDot = !cfg.apDot; persist(); applyAppearance(); };
+  document.getElementById("apHorizonBtn").onclick = () => { cfg.apHorizon = !cfg.apHorizon; persist(); applyAppearance(); };
+  const vigInp = document.getElementById("vigRange"), vigLbl = document.getElementById("vVig");
+  vigInp.value = cfg.vigPct; vigLbl.textContent = cfg.vigPct + "%";
+  vigInp.oninput = () => { cfg.vigPct = Number(vigInp.value); vigLbl.textContent = cfg.vigPct + "%"; persist(); applyAppearance(); };
 
   function showHud(text, color = "#38bdf8", hintId = null) {
     hudToast.textContent = text;
@@ -483,6 +695,27 @@ HTML_APP = r"""<!DOCTYPE html>
   bindRange("rewWords", "vRewWords", "rewWords", "");
   bindRange("joyAlpha", "vAlpha", "alpha", "%", 0.01);
   settingsBtn.onclick = () => settingsEl.classList.toggle("hidden");
+
+  function updateMuteBtn() {
+    muteBtn.textContent = voiceEnabled ? "🔊 Głos" : "🔇 Cichy";
+    muteBtn.style.borderColor = voiceEnabled ? "" : "rgba(251,113,133,0.45)";
+    muteBtn.style.color = voiceEnabled ? "" : "#fb7185";
+  }
+  updateMuteBtn();
+
+  muteBtn.onclick = () => {
+    voiceEnabled = !voiceEnabled;
+    updateMuteBtn();
+    persist();
+    showHud(voiceEnabled ? "🔊 Głos WŁ" : "🔇 Tryb Cichy", voiceEnabled ? "#34d399" : "#fb7185");
+    if (activeAudio) activeAudio.muted = !voiceEnabled;
+    if (isPlaying) {
+      if (voiceEnabled && silentTimer) {
+        // Switching from silent timer to live voice
+        startSpeakingFrom(currentIdx);
+      }
+    }
+  };
   if (popoutBtn) {
     popoutBtn.onclick = async () => {
       stopSpeaking(true);
@@ -505,16 +738,38 @@ HTML_APP = r"""<!DOCTYPE html>
   window.addEventListener("resize", resizeCanvas);
   resizeCanvas();
 
-  // Mode switcher: Reader <-> Notatnik
+  // Mode switcher: Reader <-> Okienko (Aperture) <-> Notatnik
   function setMode(mode) {
+    currentMode = mode;
     const isNotes = mode === "notes";
-    modeReaderBtn.classList.toggle("active", !isNotes);
+    const isAperture = mode === "aperture";
+    modeReaderBtn.classList.toggle("active", mode === "reader");
+    modeApertureBtn.classList.toggle("active", isAperture);
     modeNotesBtn.classList.toggle("active", isNotes);
     readerEl.style.display = isNotes ? "none" : "block";
     notesView.classList.toggle("open", isNotes);
-    if (isNotes) stopSpeaking(true);
+    readerEl.classList.toggle("aperture-mode", isAperture);
+    apertureOverlay.classList.toggle("open", isAperture);
+
+    if (isNotes) {
+      stopSpeaking(true);
+    } else if (isAperture) {
+      readerEl.scrollTop = 0;
+      if (words[currentIdx]) {
+        centerPaperOnWord(words[currentIdx].el);
+        positionWordPill(words[currentIdx].el);
+      }
+      showHud("Tryb Okienko — wzrok w środku", "#38bdf8");
+    } else {
+      readerInner.style.transform = "none";
+      if (words[currentIdx]) {
+        positionWordPill(words[currentIdx].el);
+        nudgeSmoothScroll(words[currentIdx].el);
+      }
+    }
   }
   modeReaderBtn.onclick = () => setMode("reader");
+  modeApertureBtn.onclick = () => setMode("aperture");
   modeNotesBtn.onclick = () => setMode("notes");
 
   notesArea.addEventListener("input", () => {
@@ -678,14 +933,39 @@ HTML_APP = r"""<!DOCTYPE html>
 
   function positionWordPill(el) {
     if (!wordPillEl || !el) return;
+    const t = THEMES[cfg.theme] || THEMES.obsidian;
     const ir = readerInner.getBoundingClientRect();
     const wr = el.getBoundingClientRect();
-    const x = wr.left - ir.left - 2;
-    const y = wr.top - ir.top - 1;
-    wordPillEl.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
-    wordPillEl.style.width = `${(wr.width + 4).toFixed(1)}px`;
-    wordPillEl.style.height = `${(wr.height + 2).toFixed(1)}px`;
-    wordPillEl.style.opacity = "1";
+    const x = wr.left - ir.left;
+    const y = wr.top - ir.top;
+
+    if (cfg.wordStyle === "softpill") {
+      wordPillEl.style.opacity = "1";
+      wordPillEl.style.borderRadius = "8px";
+      wordPillEl.style.background = t.pillSolid;
+      wordPillEl.style.boxShadow = `0 2px 14px ${t.pillBg}`;
+      wordPillEl.style.transform = `translate3d(${(x - 3).toFixed(1)}px, ${(y - 1).toFixed(1)}px, 0)`;
+      wordPillEl.style.width = `${(wr.width + 6).toFixed(1)}px`;
+      wordPillEl.style.height = `${(wr.height + 2).toFixed(1)}px`;
+    } else if (cfg.wordStyle === "tint") {
+      wordPillEl.style.opacity = "1";
+      wordPillEl.style.borderRadius = "8px";
+      wordPillEl.style.background = t.pillBg;
+      wordPillEl.style.boxShadow = "none";
+      wordPillEl.style.transform = `translate3d(${(x - 3).toFixed(1)}px, ${(y - 1).toFixed(1)}px, 0)`;
+      wordPillEl.style.width = `${(wr.width + 6).toFixed(1)}px`;
+      wordPillEl.style.height = `${(wr.height + 2).toFixed(1)}px`;
+    } else if (cfg.wordStyle === "underline") {
+      wordPillEl.style.opacity = "1";
+      wordPillEl.style.borderRadius = "99px";
+      wordPillEl.style.background = t.accent;
+      wordPillEl.style.boxShadow = "none";
+      wordPillEl.style.transform = `translate3d(${(x + 2).toFixed(1)}px, ${(y + wr.height - 2).toFixed(1)}px, 0)`;
+      wordPillEl.style.width = `${Math.max(8, wr.width - 4).toFixed(1)}px`;
+      wordPillEl.style.height = "3px";
+    } else {
+      wordPillEl.style.opacity = "0";
+    }
   }
 
   function nudgeSmoothScroll(el) {
@@ -712,20 +992,44 @@ HTML_APP = r"""<!DOCTYPE html>
     }
   }
 
+  function centerPaperOnWord(el) {
+    if (!el || currentMode !== "aperture") return;
+    // Measure word position relative to untransformed #reader-inner using offset chain
+    const ir = readerInner.getBoundingClientRect();
+    const wr = el.getBoundingClientRect();
+    const rr = readerEl.getBoundingClientRect();
+    // Current word center relative to #reader viewport
+    const wordRelX = (wr.left - ir.left) + wr.width / 2;
+    const wordRelY = (wr.top - ir.top) + wr.height / 2;
+    const targetX = rr.width / 2 - wordRelX;
+    const targetY = rr.height / 2 - wordRelY;
+    readerInner.style.transform = `translate3d(${targetX.toFixed(1)}px, ${targetY.toFixed(1)}px, 0)`;
+  }
+
   window.addEventListener("resize", () => {
-    if (words[currentIdx]) positionWordPill(words[currentIdx].el);
+    if (words[currentIdx]) {
+      positionWordPill(words[currentIdx].el);
+      if (currentMode === "aperture") centerPaperOnWord(words[currentIdx].el);
+    }
   });
 
   function highlightWord(idx) {
     if (idx < 0 || idx >= words.length) return;
+    const t = THEMES[cfg.theme] || THEMES.obsidian;
     const prev = prevHighlightedIdx;
     currentIdx = idx;
 
-    // O(1) incremental DOM update (or targeted range update on jump/rewind)
+    // Reset previous active word cleanly (including ORP innerHTML & glow)
     if (prev >= 0 && prev < words.length) {
-      words[prev].el.classList.remove("active");
+      const pw = words[prev];
+      pw.el.classList.remove("active");
+      if (pw.el.innerHTML !== pw.text) pw.el.textContent = pw.text;
+      pw.el.style.color = "";
+      pw.el.style.fontWeight = "";
+      pw.el.style.textShadow = "";
+      pw.el.style.opacity = "";
       if (idx === prev + 1) {
-        words[prev].el.classList.add("done");
+        pw.el.classList.add("done");
       } else if (idx < prev) {
         for (let i = idx; i <= prev; i++) words[i].el.classList.remove("done");
       } else {
@@ -738,6 +1042,29 @@ HTML_APP = r"""<!DOCTYPE html>
     w.el.classList.add("active");
     prevHighlightedIdx = idx;
 
+    // Apply stacked word styles (base + optional Focus Glow + optional ORP Pivot)
+    if (cfg.orpPivot && w.text.length > 0) {
+      const pv = Math.min(w.text.length - 1, Math.floor(w.text.length * 0.35));
+      const orpColor = cfg.wordStyle === "softpill" ? "#B91C1C" : t.orp;
+      w.el.innerHTML = `${w.text.slice(0, pv)}<span style="color:${orpColor};font-weight:800">${w.text[pv]}</span>${w.text.slice(pv + 1)}`;
+    } else if (w.el.innerHTML !== w.text) {
+      w.el.textContent = w.text;
+    }
+
+    if (cfg.wordStyle === "softpill") {
+      w.el.style.color = t.pillText;
+      w.el.style.fontWeight = "700";
+    } else if (cfg.wordStyle === "tint" || cfg.wordStyle === "bold") {
+      w.el.style.color = t.accent;
+      w.el.style.fontWeight = "800";
+    } else {
+      w.el.style.color = t.text;
+      w.el.style.fontWeight = "700";
+    }
+
+    w.el.style.textShadow = cfg.focusGlow ? `0 0 14px ${t.accent}` : "";
+    readerInner.style.setProperty("--dim-word", cfg.focusGlow ? "0.42" : "1");
+
     if (w.blk !== activeBlockEl) {
       if (activeBlockEl) activeBlockEl.classList.remove("active-blk");
       activeBlockEl = w.blk;
@@ -745,7 +1072,11 @@ HTML_APP = r"""<!DOCTYPE html>
     }
 
     positionWordPill(w.el);
-    nudgeSmoothScroll(w.el);
+    if (currentMode === "aperture") {
+      centerPaperOnWord(w.el);
+    } else {
+      nudgeSmoothScroll(w.el);
+    }
     updateProgress();
   }
 
@@ -762,6 +1093,8 @@ HTML_APP = r"""<!DOCTYPE html>
   function stopSpeaking(keepAudio = false) {
     speakGen++;
     isPlaying = false;
+    clearTimeout(silentTimer);
+    silentTimer = null;
     readerEl.classList.remove("focus-playing");
     cancelAnimationFrame(rafSync);
     if (activeAudio) {
@@ -804,6 +1137,7 @@ HTML_APP = r"""<!DOCTYPE html>
       audio.preload = "auto";
       audio.preservesPitch = true;
       audio.playbackRate = rate;
+      audio.muted = !voiceEnabled;
       activeAudio = audio;
       audio.onended = () => {
         cancelAnimationFrame(rafSync);
@@ -863,6 +1197,33 @@ HTML_APP = r"""<!DOCTYPE html>
     }
   }
 
+  function startSilentLoop(startIdx, myGen) {
+    isPlaying = true;
+    readerEl.classList.add("focus-playing");
+    playBtn.textContent = "⏸ Pauza";
+    statusText.textContent = `Tryb cichy (${rate.toFixed(2)}x) — bez syntezy głosu.`;
+    highlightWord(startIdx);
+
+    const scheduleNext = (idx) => {
+      if (myGen !== speakGen || !isPlaying) return;
+      if (idx >= words.length - 1) {
+        isPlaying = false;
+        readerEl.classList.remove("focus-playing");
+        playBtn.textContent = "▶ Czytaj";
+        statusText.textContent = "Zakończono czytanie dokumentu.";
+        return;
+      }
+      const wlen = Math.max(3, (words[idx]?.text || "").length);
+      const baseMs = (60000 / (210 * rate)) * (0.72 + Math.min(wlen, 14) * 0.045);
+      silentTimer = setTimeout(() => {
+        if (myGen !== speakGen || !isPlaying) return;
+        highlightWord(idx + 1);
+        scheduleNext(idx + 1);
+      }, Math.max(60, baseMs));
+    };
+    scheduleNext(startIdx);
+  }
+
   function startSpeakingFrom(startIdx) {
     if (!words.length) return;
     startIdx = Math.max(0, Math.min(startIdx, words.length - 1));
@@ -871,7 +1232,11 @@ HTML_APP = r"""<!DOCTYPE html>
     const myGen = speakGen;
     isPlaying = true;
     playBtn.textContent = "⏸ Pauza";
-    playEdgeFrom(startIdx, myGen);
+    if (!voiceEnabled && !activeAudio) {
+      startSilentLoop(startIdx, myGen);
+    } else {
+      playEdgeFrom(startIdx, myGen);
+    }
   }
 
   function setRate(newRate) {
@@ -929,6 +1294,8 @@ HTML_APP = r"""<!DOCTYPE html>
     } else if (e.code === "ArrowDown") {
       e.preventDefault();
       rewindWords(cfg.rewWords);
+    } else if (e.key === "m" || e.key === "M") {
+      muteBtn.click();
     }
   });
 
@@ -1101,6 +1468,8 @@ HTML_APP = r"""<!DOCTYPE html>
     }
   }
 
+  renderDesignChips();
+  applyAppearance();
   docSelect.onchange = () => loadDoc(Number(docSelect.value));
   init();
 })();
